@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Market Making Simulator – Quote Both Sides</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1419;
+    --card: #1a2332;
+    --border: #2d3a4f;
+    --text: #e7ecf3;
+    --muted: #8b9bb4;
+    --bid: #26a69a;
+    --ask: #ef5350;
+    --accent: #42a5f5;
+    --good: #66bb6a;
+    --bad: #ef5350;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 16px;
+  }
+  h1 { font-size: 1.35rem; font-weight: 600; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); font-size: 0.85rem; margin-bottom: 16px; }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 16px;
+  }
+  @media (max-width: 1000px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .card h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin-bottom: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .metric {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .metric .label { font-size: 0.75rem; color: var(--muted); }
+  .metric .value { font-size: 1.25rem; font-weight: 600; margin-top: 2px; }
+  .metric .value.pos { color: var(--good); }
+  .metric .value.neg { color: var(--bad); }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+    margin-bottom: 16px;
+  }
+  .ctrl label {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .ctrl input[type="range"] { width: 140px; }
+  .ctrl input[type="number"] {
+    width: 80px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 4px 6px;
+    border-radius: 4px;
+  }
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+  button:hover { filter: brightness(1.1); }
+  button.secondary { background: #37474f; }
+  #priceChart { max-height: 280px; }
+  .book {
+    font-family: ui-monospace, monospace;
+    font-size: 0.8rem;
+  }
+  .book-row {
+    display: grid;
+    grid-template-columns: 1fr 70px 70px 1fr;
+    gap: 4px;
+    padding: 2px 0;
+    align-items: center;
+  }
+  .book-row.header { color: var(--muted); font-size: 0.7rem; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+  .bid-side { text-align: right; color: var(--bid); }
+  .ask-side { text-align: left; color: var(--ask); }
+  .mid-line {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.75rem;
+    padding: 4px 0;
+    border-top: 1px dashed var(--border);
+    border-bottom: 1px dashed var(--border);
+    margin: 4px 0;
+  }
+  .size-bar {
+    height: 14px;
+    border-radius: 2px;
+    opacity: 0.7;
+  }
+  .size-bar.bid { background: var(--bid); margin-left: auto; }
+  .size-bar.ask { background: var(--ask); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+  }
+  th, td {
+    padding: 5px 6px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--muted); font-weight: 500; font-size: 0.7rem; }
+  .side-buy { color: var(--bid); }
+  .side-sell { color: var(--ask); }
+  .log {
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .hint {
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-top: 8px;
+    line-height: 1.4;
+  }
+</style>
+</head>
+<body>
+  <h1>Market Making Simulator</h1>
+  <p class="subtitle">Quoting both sides · Capture the spread · Inventory control · Random walk price</p>
+
+  <div class="metrics">
+    <div class="metric">
+      <div class="label">Mid Price</div>
+      <div class="value" id="midPrice">100.00</div>
+    </div>
+    <div class="metric">
+      <div class="label">Our Bid / Ask</div>
+      <div class="value" id="ourQuotes">99.90 / 100.10</div>
+    </div>
+    <div class="metric">
+      <div class="label">Inventory</div>
+      <div class="value" id="inventory">0</div>
+    </div>
+    <div class="metric">
+      <div class="label">Cash</div>
+      <div class="value" id="cash">0.00</div>
+    </div>
+    <div class="metric">
+      <div class="label">Realized PnL</div>
+      <div class="value" id="realizedPnl">0.00</div>
+    </div>
+    <div class="metric">
+      <div class="label">Unrealized PnL</div>
+      <div class="value" id="unrealizedPnl">0.00</div>
+    </div>
+    <div class="metric">
+      <div class="label">Total PnL</div>
+      <div class="value" id="totalPnl">0.00</div>
+    </div>
+    <div class="metric">
+      <div class="label">Spread Captured</div>
+      <div class="value" id="spreadCaptured">0.00</div>
+    </div>
+  </div>
+
+  <div class="controls card">
+    <div class="ctrl">
+      <label>Half-spread (ticks)</label>
+      <input type="range" id="halfSpread" min="1" max="10" value="5" step="1">
+      <span id="halfSpreadVal">5</span>
+    </div>
+    <div class="ctrl">
+      <label>Inventory skew factor</label>
+      <input type="range" id="skewFactor" min="0" max="20" value="8" step="1">
+      <span id="skewFactorVal">8</span>
+    </div>
+    <div class="ctrl">
+      <label>Fee per share ($)</label>
+      <input type="number" id="feePerShare" value="0.001" step="0.0005" min="0" max="0.05">
+    </div>
+    <div class="ctrl">
+      <label>Maker rebate ($)</label>
+      <input type="number" id="rebate" value="0.0005" step="0.0001" min="0" max="0.02">
+    </div>
+    <div class="ctrl">
+      <label>Volatility</label>
+      <input type="range" id="vol" min="1" max="20" value="6" step="1">
+      <span id="volVal">6</span>
+    </div>
+    <div class="ctrl">
+      <label>Speed (ms)</label>
+      <input type="range" id="speed" min="100" max="1500" value="400" step="50">
+      <span id="speedVal">400</span>
+    </div>
+    <button id="btnStart">Start</button>
+    <button id="btnPause" class="secondary">Pause</button>
+    <button id="btnReset" class="secondary">Reset</button>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card" style="margin-bottom:16px;">
+        <h2>Price & Quotes</h2>
+        <canvas id="priceChart"></canvas>
+      </div>
+      <div class="card">
+        <h2>Executed Trades (latest)</h2>
+        <div class="log">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Side</th>
+                <th>Price</th>
+                <th>Size</th>
+                <th>Fee</th>
+                <th>Inventory after</th>
+              </tr>
+            </thead>
+            <tbody id="tradeLog"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card" style="margin-bottom:16px;">
+        <h2>Order Book Ladder</h2>
+        <div class="book" id="orderBook"></div>
+        <p class="hint">Green = bids · Red = asks · Highlighted rows are our quotes. Market orders arrive randomly and may hit our quotes.</p>
+      </div>
+      <div class="card">
+        <h2>Key Stats</h2>
+        <div style="font-size:0.85rem; line-height:1.7;">
+          <div>Round trips: <strong id="roundTrips">0</strong></div>
+          <div>Total volume (shares): <strong id="volume">0</strong></div>
+          <div>Avg fill size: <strong id="avgFill">—</strong></div>
+          <div>Fees paid: <strong id="feesPaid">0.00</strong></div>
+          <div>Rebates earned: <strong id="rebatesEarned">0.00</strong></div>
+        </div>
+        <p class="hint" style="margin-top:12px;">
+          Inventory risk is managed by skewing quotes: when long we lower both bid &amp; ask (encourage selling / discourage buying). When short we do the opposite. Spread + rebates − fees − adverse selection = profit.
+        </p>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ---------- State ----------
+const state = {
+  running: false,
+  mid: 100,
+  tick: 0.01,
+  inventory: 0,
+  cash: 0,
+  realizedPnl: 0,
+  spreadCaptured: 0,
+  feesPaid: 0,
+  rebatesEarned: 0,
+  volume: 0,
+  roundTrips: 0,
+  fills: [],
+  priceHistory: [],
+  bidHistory: [],
+  askHistory: [],
+  labels: [],
+  maxPoints: 120,
+  lastInventorySign: 0,
+  // synthetic book levels (relative to mid)
+  bookBids: [],
+  bookAsks: [],
+  ourBid: 0,
+  ourAsk: 0,
+  ourBidSize: 50,
+  ourAskSize: 50,
+  t: 0
+};
+
+// ---------- Chart ----------
+const ctx = document.getElementById('priceChart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [
+      {
+        label: 'Mid',
+        data: [],
+        borderColor: '#90a4ae',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        tension: 0.1
+      },
+      {
+        label: 'Our Bid',
+        data: [],
+        borderColor: '#26a69a',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        borderDash: [4, 3],
+        tension: 0.1
+      },
+      {
+        label: 'Our Ask',
+        data: [],
+        borderColor: '#ef5350',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        borderDash: [4, 3],
+        tension: 0.1
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    scales: {
+      x: { display: false },
+      y: {
+        ticks: { color: '#8b9bb4', font: { size: 11 } },
+        grid: { color: '#2d3a4f' }
+      }
+    },
+    plugins: {
+      legend: {
+        labels: { color: '#e7ecf3', boxWidth: 12, font: { size: 11 } }
+      }
+    }
+  }
+});
+
+// ---------- Helpers ----------
+function getParams() {
+  return {
+    halfSpreadTicks: +document.getElementById('halfSpread').value,
+    skewFactor: +document.getElementById('skewFactor').value / 1000, // per share inventory
+    fee: +document.getElementById('feePerShare').value,
+    rebate: +document.getElementById('rebate').value,
+    vol: +document.getElementById('vol').value / 1000, // std of return per step
+    speed: +document.getElementById('speed').value
+  };
+}
+
+function updateParamLabels() {
+  document.getElementById('halfSpreadVal').textContent = document.getElementById('halfSpread').value;
+  document.getElementById('skewFactorVal').textContent = document.getElementById('skewFactor').value;
+  document.getElementById('volVal').textContent = document.getElementById('vol').value;
+  document.getElementById('speedVal').textContent = document.getElementById('speed').value;
+}
+
+['halfSpread','skewFactor','vol','speed'].forEach(id => {
+  document.getElementById(id).addEventListener('input', updateParamLabels);
+});
+updateParamLabels();
+
+function roundPx(p) {
+  return Math.round(p / state.tick) * state.tick;
+}
+
+function format(n, d = 2) {
+  return Number(n).toFixed(d);
+}
+
+// Simple inventory-aware quoting (inspired by Avellaneda–Stoikov / Ho–Stoll idea)
+function computeQuotes() {
+  const p = getParams();
+  const half = p.halfSpreadTicks * state.tick;
+  // reservation price adjustment: lower when long, raise when short
+  const skew = -state.inventory * p.skewFactor;
+  const reservation = state.mid + skew;
+  state.ourBid = roundPx(reservation - half);
+  state.ourAsk = roundPx(reservation + half);
+  // ensure at least 1 tick spread
+  if (state.ourAsk - state.ourBid < state.tick) {
+    state.ourAsk = state.ourBid + state.tick;
+  }
+}
+
+// Build a synthetic order book around mid
+function rebuildBook() {
+  const levels = 6;
+  state.bookBids = [];
+  state.bookAsks = [];
+  for (let i = 1; i <= levels; i++) {
+    const bidPx = roundPx(state.mid - i * state.tick * (1 + Math.random() * 0.5));
+    const askPx = roundPx(state.mid + i * state.tick * (1 + Math.random() * 0.5));
+    const size = Math.floor(20 + Math.random() * 80);
+    state.bookBids.push({ price: bidPx, size });
+    state.bookAsks.push({ price: askPx, size });
+  }
+  // insert / overwrite our quotes
+  // remove any existing at same price and put ours
+  state.bookBids = state.bookBids.filter(l => Math.abs(l.price - state.ourBid) > 1e-9);
+  state.bookAsks = state.bookAsks.filter(l => Math.abs(l.price - state.ourAsk) > 1e-9);
+  state.bookBids.push({ price: state.ourBid, size: state.ourBidSize, ours: true });
+  state.bookAsks.push({ price: state.ourAsk, size: state.ourAskSize, ours: true });
+  state.bookBids.sort((a, b) => b.price - a.price);
+  state.bookAsks.sort((a, b) => a.price - b.price);
+}
+
+function renderBook() {
+  const el = document.getElementById('orderBook');
+  let html = `<div class="book-row header">
+    <div class="bid-side">Size</div><div class="bid-side">Bid</div>
+    <div class="ask-side">Ask</div><div class="ask-side">Size</div>
+  </div>`;
+  const maxLevels = 6;
+  const maxSize = 120;
+  for (let i = 0; i < maxLevels; i++) {
+    const b = state.bookBids[i];
+    const a = state.bookAsks[i];
+    const bBar = b ? Math.min(100, (b.size / maxSize) * 100) : 0;
+    const aBar = a ? Math.min(100, (a.size / maxSize) * 100) : 0;
+    const bOurs = b && b.ours ? 'font-weight:700;background:rgba(38,166,154,0.15)' : '';
+    const aOurs = a && a.ours ? 'font-weight:700;background:rgba(239,83,80,0.15)' : '';
+    html += `<div class="book-row">
+      <div class="bid-side" style="${bOurs}">
+        ${b ? `<div class="size-bar bid" style="width:${bBar}%"></div>${b.size}` : ''}
+      </div>
+      <div class="bid-side" style="${bOurs}">${b ? format(b.price) : ''}</div>
+      <div class="ask-side" style="${aOurs}">${a ? format(a.price) : ''}</div>
+      <div class="ask-side" style="${aOurs}">
+        ${a ? `${a.size}<div class="size-bar ask" style="width:${aBar}%"></div>` : ''}
+      </div>
+    </div>`;
+  }
+  html += `<div class="mid-line">Mid ${format(state.mid)} · Spread ${format(state.ourAsk - state.ourBid)}</div>`;
+  el.innerHTML = html;
+}
+
+function randomWalk() {
+  const p = getParams();
+  // geometric-ish random walk
+  const shock = (Math.random() - 0.5) * 2 * p.vol * state.mid;
+  // occasional larger jump (adverse selection / news)
+  const jump = Math.random() < 0.03 ? (Math.random() - 0.5) * 0.4 : 0;
+  state.mid = Math.max(1, roundPx(state.mid + shock + jump));
+}
+
+// Simulate arrival of market orders that may hit our quotes
+function tryFills() {
+  const p = getParams();
+  // Probability of someone lifting our ask or hitting our bid
+  // Higher when we are on the "wrong" side relative to recent move (simple adverse selection)
+  const buyProb = 0.18 + (state.inventory > 0 ? 0.08 : 0);   // more likely to get hit on bid when long
+  const sellProb = 0.18 + (state.inventory < 0 ? 0.08 : 0);
+
+  // Market buy → hits our ask
+  if (Math.random() < sellProb) {
+    const size = Math.floor(5 + Math.random() * 25);
+    const fillSize = Math.min(size, state.ourAskSize);
+    if (fillSize > 0) {
+      execute('SELL', state.ourAsk, fillSize, p);
+      state.ourAskSize = Math.max(10, state.ourAskSize - fillSize + Math.floor(Math.random() * 15));
+    }
+  }
+  // Market sell → hits our bid
+  if (Math.random() < buyProb) {
+    const size = Math.floor(5 + Math.random() * 25);
+    const fillSize = Math.min(size, state.ourBidSize);
+    if (fillSize > 0) {
+      execute('BUY', state.ourBid, fillSize, p);
+      state.ourBidSize = Math.max(10, state.ourBidSize - fillSize + Math.floor(Math.random() * 15));
+    }
+  }
+}
+
+function execute(side, price, size, p) {
+  // side = our side: BUY means we bought (hit our bid), SELL means we sold (lifted our ask)
+  const fee = size * p.fee;
+  const rebate = size * p.rebate;
+  state.feesPaid += fee;
+  state.rebatesEarned += rebate;
+  state.volume += size;
+
+  if (side === 'BUY') {
+    // we buy → pay cash, gain inventory
+    state.cash -= price * size + fee - rebate;
+    state.inventory += size;
+  } else {
+    // we sell → receive cash, lose inventory
+    state.cash += price * size - fee + rebate;
+    state.inventory -= size;
+  }
+
+  // crude realized PnL: when inventory crosses zero we crystallize
+  // better: track average cost, but for simplicity we mark everything and separate realized on flips
+  const sign = Math.sign(state.inventory);
+  if (state.lastInventorySign !== 0 && sign !== state.lastInventorySign && sign !== 0) {
+    // crossed through zero – count a round trip contribution
+    state.roundTrips += 1;
+  }
+  if (sign !== 0) state.lastInventorySign = sign;
+  else state.lastInventorySign = 0;
+
+  // Approximate spread capture: half-spread * size on each fill
+  const halfSpread = (state.ourAsk - state.ourBid) / 2;
+  state.spreadCaptured += halfSpread * size;
+
+  state.fills.unshift({
+    t: state.t,
+    side,
+    price,
+    size,
+    fee: fee - rebate,
+    inv: state.inventory
+  });
+  if (state.fills.length > 40) state.fills.pop();
+}
+
+function updateMetrics() {
+  const mid = state.mid;
+  const unrealized = state.inventory * mid; // mark-to-market of inventory
+  // Total equity = cash + inventory value
+  const equity = state.cash + unrealized;
+  // Realized approx = equity - initial (0) - unrealized wait, simpler:
+  // We treat cash + inv*mid as total PnL from start
+  const totalPnl = equity;
+  const realized = totalPnl - (state.inventory * mid); // cash is the realized part under FIFO-ish
+
+  document.getElementById('midPrice').textContent = format(mid);
+  document.getElementById('ourQuotes').textContent = `${format(state.ourBid)} / ${format(state.ourAsk)}`;
+  const invEl = document.getElementById('inventory');
+  invEl.textContent = state.inventory;
+  invEl.className = 'value ' + (state.inventory > 0 ? 'pos' : state.inventory < 0 ? 'neg' : '');
+
+  document.getElementById('cash').textContent = format(state.cash);
+  document.getElementById('realizedPnl').textContent = format(state.cash); // cash ≈ realized under MTM accounting
+  document.getElementById('realizedPnl').className = 'value ' + (state.cash >= 0 ? 'pos' : 'neg');
+  document.getElementById('unrealizedPnl').textContent = format(state.inventory * mid - (/*approx cost*/ 0));
+  // Better unrealized: total - cash
+  const unrl = totalPnl - state.cash;
+  document.getElementById('unrealizedPnl').textContent = format(unrl);
+  document.getElementById('unrealizedPnl').className = 'value ' + (unrl >= 0 ? 'pos' : 'neg');
+  document.getElementById('totalPnl').textContent = format(totalPnl);
+  document.getElementById('totalPnl').className = 'value ' + (totalPnl >= 0 ? 'pos' : 'neg');
+  document.getElementById('spreadCaptured').textContent = format(state.spreadCaptured);
+
+  document.getElementById('roundTrips').textContent = state.roundTrips;
+  document.getElementById('volume').textContent = state.volume;
+  document.getElementById('avgFill').textContent = state.fills.length ? format(state.volume / (state.fills.length), 1) : '—';
+  document.getElementById('feesPaid').textContent = format(state.feesPaid);
+  document.getElementById('rebatesEarned').textContent = format(state.rebatesEarned);
+
+  // trade log
+  const tbody = document.getElementById('tradeLog');
+  tbody.innerHTML = state.fills.slice(0, 25).map(f => `
+    <tr>
+      <td>${f.t}</td>
+      <td class="${f.side === 'BUY' ? 'side-buy' : 'side-sell'}">${f.side}</td>
+      <td>${format(f.price)}</td>
+      <td>${f.size}</td>
+      <td>${format(f.fee, 4)}</td>
+      <td>${f.inv}</td>
+    </tr>
+  `).join('');
+}
+
+function pushChart() {
+  state.labels.push(state.t);
+  state.priceHistory.push(state.mid);
+  state.bidHistory.push(state.ourBid);
+  state.askHistory.push(state.ourAsk);
+  if (state.labels.length > state.maxPoints) {
+    state.labels.shift();
+    state.priceHistory.shift();
+    state.bidHistory.shift();
+    state.askHistory.shift();
+  }
+  chart.data.labels = state.labels;
+  chart.data.datasets[0].data = state.priceHistory;
+  chart.data.datasets[1].data = state.bidHistory;
+  chart.data.datasets[2].data = state.askHistory;
+  chart.update('none');
+}
+
+// ---------- Main loop ----------
+let timer = null;
+
+function step() {
+  state.t += 1;
+  randomWalk();
+  computeQuotes();
+  tryFills();
+  rebuildBook();
+  renderBook();
+  updateMetrics();
+  pushChart();
+}
+
+function start() {
+  if (state.running) return;
+  state.running = true;
+  const loop = () => {
+    if (!state.running) return;
+    step();
+    timer = setTimeout(loop, getParams().speed);
+  };
+  loop();
+}
+
+function pause() {
+  state.running = false;
+  if (timer) clearTimeout(timer);
+}
+
+function reset() {
+  pause();
+  state.mid = 100;
+  state.inventory = 0;
+  state.cash = 0;
+  state.realizedPnl = 0;
+  state.spreadCaptured = 0;
+  state.feesPaid = 0;
+  state.rebatesEarned = 0;
+  state.volume = 0;
+  state.roundTrips = 0;
+  state.fills = [];
+  state.priceHistory = [];
+  state.bidHistory = [];
+  state.askHistory = [];
+  state.labels = [];
+  state.t = 0;
+  state.ourBidSize = 50;
+  state.ourAskSize = 50;
+  state.lastInventorySign = 0;
+  computeQuotes();
+  rebuildBook();
+  renderBook();
+  updateMetrics();
+  chart.data.labels = [];
+  chart.data.datasets.forEach(d => d.data = []);
+  chart.update();
+}
+
+document.getElementById('btnStart').onclick = start;
+document.getElementById('btnPause').onclick = pause;
+document.getElementById('btnReset').onclick = reset;
+
+// init
+computeQuotes();
+rebuildBook();
+renderBook();
+updateMetrics();
+</script>
+</body>
+</html>
